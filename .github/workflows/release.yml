@@ -77,6 +77,14 @@ jobs:
       - run: cargo test --release
       - run: cargo build --release
 
+      - name: Check that the exe needs no Visual C++ runtime
+        shell: bash
+        run: |
+          if grep -aqi 'vcruntime140' target/release/tc_guidl.exe; then
+            echo "::error::tc_guidl.exe depends on vcruntime140.dll (crt-static missing?)"
+            exit 1
+          fi
+
       - name: Fetch libmpv (LGPL build)
         env:
           GH_TOKEN: ${{ github.token }}
