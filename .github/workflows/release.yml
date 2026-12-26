@@ -16,6 +16,10 @@ env:
   # Release of zhongfly/mpv-winbuild that libmpv-2.dll is taken from:
   # "latest" or a fixed release tag (e.g. 2026-12-26-b7b815eabe).
   MPV_WINBUILD_RELEASE: latest
+  # Vulkan loader (vulkan-1.dll) from the LunarG Vulkan runtime: libmpv needs it,
+  # and it is missing on systems without a vendor graphics driver (e.g. VMs).
+  VULKAN_RUNTIME_VERSION: 1.4.370.0
+  VULKAN_RUNTIME_SHA256: c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
 
 jobs:
   version:
@@ -101,6 +105,16 @@ jobs:
             "$(basename "$ARCHIVE")" > dist/mpv/libmpv-SOURCE.txt
           cat dist/mpv/libmpv-SOURCE.txt
 
+      - name: Fetch Vulkan loader
+        run: |
+          curl -fsSL -o vulkan-rt.zip \
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_RUNTIME_VERSION/windows/vulkan-runtime-components.zip"
+          echo "$VULKAN_RUNTIME_SHA256  vulkan-rt.zip" | sha256sum -c -
+          7z x vulkan-rt.zip -ovulkan-rt
+          mkdir -p dist/mpv/vulkan
+          cp vulkan-rt/*/x64/vulkan-1.dll dist/mpv/vulkan/
+          cp vulkan-rt/*/VulkanRT-License.txt dist/mpv/
+
       - name: Portable ZIP
         run: |
           NAME="tc_guidl-$VERSION-windows-portable"
@@ -108,7 +122,8 @@ jobs:
           cp target/release/tc_guidl.exe dist/mpv/libmpv-2.dll dist/mpv/libmpv-SOURCE.txt \
              README.md THIRD_PARTY_NOTICES.md "dist/$NAME/"
           cp LICENSE "dist/$NAME/LICENSE.txt"
-          cp licenses/* "dist/$NAME/licenses/"
+          cp licenses/* dist/mpv/VulkanRT-License.txt "dist/$NAME/licenses/"
+          cp -r dist/mpv/vulkan "dist/$NAME/"
           printf '%s\r\n' \
             "This file makes tc_guidl store its configuration (config.json) in this folder." \
             "Delete it to use %APPDATA%\\tc_guidl instead." > "dist/$NAME/portable.txt"
@@ -156,7 +171,8 @@ jobs:
           | Windows (portable, no installation) | \`tc_guidl-$VERSION-windows-portable.zip\` |
           | Linux x86_64 | \`tc_guidl-$VERSION-linux-x86_64.tar.gz\` |
 
-          The Windows packages include the built-in video player (libmpv).
+          The Windows packages include the built-in video player (libmpv) and,
+          for systems without a vendor graphics driver such as VMs, the Vulkan loader.
           On Linux, install libmpv for the built-in player, e.g. \`sudo apt install libmpv2\`.
 
           Windows SmartScreen may warn because the files are not code-signed:

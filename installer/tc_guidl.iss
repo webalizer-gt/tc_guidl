@@ -1,7 +1,8 @@
 ; Inno Setup script for the Windows installer.
 ; Built by .github/workflows/release.yml:
 ;   iscc /DAppVersion=2.0.0 installer\tc_guidl.iss
-; Expects target\release\tc_guidl.exe and dist\mpv\libmpv-2.dll (+ libmpv-SOURCE.txt).
+; Expects target\release\tc_guidl.exe, dist\mpv\libmpv-2.dll (+ libmpv-SOURCE.txt)
+; and dist\mpv\vulkan\vulkan-1.dll (+ VulkanRT-License.txt).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -50,6 +51,9 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\dist\mpv\VulkanRT-License.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+; Only used when the system has no Vulkan loader (see src/player.rs).
+Source: "..\dist\mpv\vulkan\vulkan-1.dll"; DestDir: "{app}\vulkan"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\tc_guidl"; Filename: "{app}\tc_guidl.exe"

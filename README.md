@@ -64,6 +64,10 @@ The Windows packages contain the LGPL build of `libmpv-2.dll` from
 <https://github.com/zhongfly/mpv-winbuild> (`mpv-dev-lgpl-x86_64-*.7z`), see
 `THIRD_PARTY_NOTICES.md`. For a self-built `tc_guidl.exe`, put that DLL next to the executable.
 
+This libmpv needs the Vulkan loader `vulkan-1.dll`, which comes with the graphics driver.
+On systems without one (e.g. VMs with a basic display driver) the bundled copy in
+`vulkan\vulkan-1.dll` is used instead; the system's loader always takes precedence.
+
 Frames are rendered by mpv's software renderer (up to 1280×720, the size of the preview
 panel). This needs no GPU integration and behaves the same on all systems.
 

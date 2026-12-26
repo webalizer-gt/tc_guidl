@@ -28,6 +28,18 @@ runtime; it can be replaced by any other compatible `libmpv-2.dll`.
 
 On Linux, libmpv is not bundled; the system library is used.
 
+## Vulkan loader (Windows packages only)
+
+The Windows builds of libmpv need the Vulkan loader `vulkan-1.dll`, which is
+normally installed with the graphics driver. For systems without one (e.g.
+virtual machines), the packages contain `vulkan\vulkan-1.dll` from the LunarG
+Vulkan Runtime (<https://vulkan.lunarg.com/>), taken unmodified. tc_guidl only
+loads it if the system has no Vulkan loader of its own.
+
+- Vulkan-Loader: Apache-2.0 and MIT, source: <https://github.com/KhronosGroup/Vulkan-Loader>
+
+The license texts are in `licenses/VulkanRT-License.txt`.
+
 ## Rust crates
 
 tc_guidl is built from Rust crates published on <https://crates.io>, mainly

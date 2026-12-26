@@ -97,6 +97,8 @@ struct Api {
     render_context_free: unsafe extern "C" fn(*mut RenderContext),
     // Keeps the function pointers above valid.
     _lib: Library,
+    // Bundled Vulkan loader, if it had to be loaded; must outlive libmpv.
+    _vulkan: Option<Library>,
 }
 
 impl Api {
@@ -115,28 +117,43 @@ impl Api {
             .map(|p| p.into_os_string())
             .chain(names.iter().map(|n| (*n).into()));
 
+        let vulkan = if cfg!(windows) { Self::load_vulkan(exe_dir.as_deref()) } else { None };
+
         // The first error is the useful one: for a DLL that exists next to the
         // executable it usually means that one of its dependencies is missing.
         let mut first_error = None;
         for candidate in candidates {
             // SAFETY: loading libmpv only runs its (side effect free) initialisers.
             match unsafe { Library::new(candidate.as_os_str()) } {
-                Ok(lib) => return Self::from_library(lib),
+                Ok(lib) => return Self::from_library(lib, vulkan),
                 Err(e) => {
                     first_error.get_or_insert(format!("{}: {e}", PathBuf::from(&candidate).display()));
                 }
             }
         }
-        // The Windows builds of libmpv link against the Vulkan loader, which is
-        // installed with the graphics driver.
-        // SAFETY: the Vulkan loader only registers itself when loaded.
-        if cfg!(windows) && unsafe { Library::new("vulkan-1.dll") }.is_err() {
-            bail!("vulkan-1.dll is missing (install or update the graphics driver)");
+        if cfg!(windows) && vulkan.is_none() && unsafe { Library::new("vulkan-1.dll") }.is_err() {
+            bail!("vulkan-1.dll is missing (neither installed with the graphics driver nor in the vulkan folder)");
         }
         Err(anyhow!("libmpv could not be loaded ({})", first_error.unwrap_or_default()))
     }
 
-    fn from_library(lib: Library) -> Result<Self> {
+    /// The Windows builds of libmpv link against the Vulkan loader
+    /// (`vulkan-1.dll`), which comes with the graphics driver. Without it (e.g. in
+    /// a VM) libmpv does not load at all, although software rendering needs no
+    /// Vulkan. In that case the loader bundled in `vulkan\` is loaded first:
+    /// Windows then resolves libmpv's import to that already loaded module. It is
+    /// kept out of the executable's folder so that it never shadows the system's.
+    fn load_vulkan(exe_dir: Option<&std::path::Path>) -> Option<Library> {
+        // SAFETY: the Vulkan loader has no side effects when loaded.
+        if unsafe { Library::new("vulkan-1.dll") }.is_ok() {
+            return None;
+        }
+        let bundled = exe_dir?.join("vulkan").join("vulkan-1.dll");
+        // SAFETY: as above.
+        unsafe { Library::new(bundled.as_os_str()) }.ok()
+    }
+
+    fn from_library(lib: Library, vulkan: Option<Library>) -> Result<Self> {
         macro_rules! sym {
             ($name:literal) => {
                 // SAFETY: the signatures match libmpv's client.h / render.h.
@@ -160,6 +177,7 @@ impl Api {
             render_context_render: sym!("mpv_render_context_render"),
             render_context_free: sym!("mpv_render_context_free"),
             _lib: lib,
+            _vulkan: vulkan,
         })
     }
 
