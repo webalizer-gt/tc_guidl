@@ -875,7 +875,6 @@ component HelpSection inherits VerticalLayout {
 
 component HelpPage inherits VerticalLayout {
     in property <string> version;
-    in property <string> config-path;
     in property <string> config-folder;
     callback open-url(string);
     padding: 16px;
@@ -924,7 +923,7 @@ component HelpPage inherits VerticalLayout {
             }
             HelpSection {
                 heading: "Troubleshooting";
-                body: "• \"No Twitch Client-ID configured\" or authentication errors: check Client-ID and Client-Secret in the settings and click \"Create/Renew Auth-Token\". If you created a new secret in the developer console, enter it and save the configuration.\n\n• \"User ... not found\": use the login name from the channel address (twitch.tv/name), not the display name.\n\n• Fewer clips than expected: choose a smaller time range. Deleted clips cannot be found.\n\n• Downloads fail with \"Client-ID header is invalid\": Twitch has changed the ID of its web player that is used for downloads. Install yt-dlp as fallback, or enter the current ID as \"gql_client_id\" in the configuration file.\n\n• No built-in player (only external playback): libmpv was not found, see \"Preview and playback\".\n\n• Start over: close the app and delete the configuration file. It is stored in %APPDATA%\\tc_guidl (Windows installer), next to tc_guidl.exe (portable version) or in ~/.config/tc_guidl (Linux).\n\nConfiguration file: \{root.config-path}";
+                body: "• \"No Twitch Client-ID configured\" or authentication errors: check Client-ID and Client-Secret in the settings and click \"Create/Renew Auth-Token\". If you created a new secret in the developer console, enter it and save the configuration.\n\n• \"User ... not found\": use the login name from the channel address (twitch.tv/name), not the display name.\n\n• Fewer clips than expected: choose a smaller time range. Deleted clips cannot be found.\n\n• Downloads fail with \"Client-ID header is invalid\": Twitch has changed the ID of its web player that is used for downloads. Install yt-dlp as fallback, or enter the current ID as \"gql_client_id\" in the configuration file.\n\n• No built-in player (only external playback): libmpv was not found, see \"Preview and playback\".\n\n• Start over: close the app and delete the configuration file. It is stored in %APPDATA%\\tc_guidl (Windows installer), next to tc_guidl.exe (portable version) or in ~/.config/tc_guidl (Linux).";
             }
             HelpSection {
                 heading: "About";
@@ -1160,7 +1159,6 @@ export component AppWindow inherits Window {
             if root.page == 2: HelpPage {
                 vertical-stretch: 1;
                 version: root.version;
-                config-path: root.config-path;
                 config-folder: root.config-folder;
                 open-url(u) => { root.open-url(u); }
             }
