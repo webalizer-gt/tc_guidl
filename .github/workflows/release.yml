@@ -23,7 +23,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: version
         name: Read version from Cargo.toml
         run: |
@@ -41,7 +41,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -70,7 +70,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -107,14 +107,13 @@ jobs:
           (cd dist && 7z a "$NAME.zip" "$NAME")
 
       - name: Installer
+        # PowerShell instead of bash: Git Bash would turn "/DAppVersion=..." into a path.
+        shell: pwsh
         run: |
-          if ! command -v iscc >/dev/null; then
-            ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-            [ -f "$ISCC" ] || choco install innosetup --no-progress -y
-          else
-            ISCC=iscc
-          fi
-          "$ISCC" "/DAppVersion=$VERSION" installer/tc_guidl.iss
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DAppVersion=$env:VERSION" installer\tc_guidl.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,7 +128,7 @@ jobs:
     needs: [version, linux, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
