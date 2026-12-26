@@ -1,0 +1,1181 @@
+import { ScrollView, ListView } from "std-widgets.slint";
+import { Theme, OutlineButton, Field, Select, Group, ProgressBar, BusyIndicator, CheckMark, IconButton, PlayOverlay, SeekBar } from "widgets.slint";
+
+export struct Day {
+    year: int,
+    month: int,
+    day: int,
+}
+
+export struct ClipRow {
+    index: int,
+    checked: bool,
+    date: string,
+    game: string,
+    title: string,
+    creator: string,
+    views: int,
+    duration: string,
+    filename: string,
+    status: string,
+    progress: float,
+}
+
+export struct SchemaPart {
+    label: string,
+    value: string,
+}
+
+global Fmt {
+    pure public function pad(n: int) -> string {
+        return n < 10 ? "0\{n}" : "\{n}";
+    }
+
+    pure public function day-text(d: Day) -> string {
+        return "\{d.year}-\{pad(d.month)}-\{pad(d.day)}";
+    }
+
+    pure public function time(seconds: float) -> string {
+        return "\{Math.floor(seconds / 60)}:\{pad(Math.mod(Math.floor(seconds), 60))}";
+    }
+}
+
+component SideButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> active;
+    in property <string> tooltip;
+    callback clicked;
+    width: 56px;
+    height: 56px;
+    border-radius: 8px;
+    background: active ? #ffffff14 : ta.has-hover ? #ffffff0c : transparent;
+    accessible-role: button;
+    accessible-label: tooltip;
+    Image {
+        source: icon;
+        width: 36px;
+        height: 36px;
+    }
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: 60%;
+        border-radius: 2px;
+        background: active ? Theme.accent : transparent;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Line edit with a green check mark when the broadcaster exists.
+component CheckedLineEdit inherits Rectangle {
+    in-out property <string> text <=> edit.text;
+    in property <string> placeholder-text <=> edit.placeholder-text;
+    in property <bool> ok;
+    callback edited(string);
+    callback accepted(string);
+    height: Theme.control-height;
+    edit := Field {
+        width: 100%;
+        end-space: root.ok ? 34px : 10px;
+        edited(t) => { root.edited(t); }
+        accepted(t) => { root.accepted(t); }
+    }
+    if ok: Image {
+        source: @image-url("../assets/icons8-ok-20.png");
+        x: parent.width - self.width - 10px;
+        width: 18px;
+        height: 18px;
+    }
+}
+
+global Cal {
+    out property <[string]> month-names: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    pure public function is-leap(y: int) -> bool {
+        return (Math.mod(y, 4) == 0 && Math.mod(y, 100) != 0) || Math.mod(y, 400) == 0;
+    }
+
+    pure public function days-in-month(y: int, m: int) -> int {
+        return m == 2 ? (is-leap(y) ? 29 : 28) : (m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31;
+    }
+
+    // Weekday of a date, 0 = Monday … 6 = Sunday (Sakamoto's algorithm).
+    pure public function weekday(y: int, m: int, d: int) -> int {
+        return Math.mod(weekday-from-sunday(m < 3 ? y - 1 : y, m, d) + 6, 7);
+    }
+
+    pure function weekday-from-sunday(y: int, m: int, d: int) -> int {
+        return Math.mod(y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) + [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m - 1] + d, 7);
+    }
+}
+
+component NavButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    width: 32px;
+    height: 28px;
+    border-radius: 4px;
+    background: ta.has-hover ? #ffffff18 : transparent;
+    Text {
+        text: root.text;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.accent;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        // A fast second click arrives as double-click; count it as another step.
+        double-clicked => { root.clicked(); }
+    }
+}
+
+// Month calendar that closes as soon as a day is clicked.
+component CalendarPopup inherits PopupWindow {
+    in property <Day> selected;
+    in property <Day> today;
+    // The popup content is created anew on every show(), so these start at the selected month.
+    property <int> view-year: root.selected.year;
+    property <int> view-month: root.selected.month;
+    callback picked(Day);
+
+    property <length> cell-w: 36px;
+    property <length> cell-h: 30px;
+    property <int> offset: Cal.weekday(root.view-year, root.view-month, 1);
+    property <int> day-count: Cal.days-in-month(root.view-year, root.view-month);
+
+    width: 7 * root.cell-w + 24px;
+    close-policy: close-on-click-outside;
+
+    function shift-month(delta: int) {
+        if root.view-month + delta < 1 {
+            root.view-month = 12;
+            root.view-year -= 1;
+        } else if root.view-month + delta > 12 {
+            root.view-month = 1;
+            root.view-year += 1;
+        } else {
+            root.view-month += delta;
+        }
+    }
+
+    Rectangle {
+        background: Theme.popup;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #ffffff28;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+    }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            NavButton {
+                text: "<";
+                clicked => { root.shift-month(-1); }
+            }
+            Text {
+                text: "\{Cal.month-names[root.view-month - 1]} \{root.view-year}";
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            NavButton {
+                text: ">";
+                clicked => { root.shift-month(1); }
+            }
+        }
+        HorizontalLayout {
+            for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]: Text {
+                text: name;
+                width: root.cell-w;
+                horizontal-alignment: center;
+                font-size: 11px;
+                color: Theme.muted;
+            }
+        }
+        Rectangle {
+            height: 6 * root.cell-h;
+            for i in 42: Rectangle {
+                property <int> day: i - root.offset + 1;
+                property <bool> is-selected: root.selected.year == root.view-year && root.selected.month == root.view-month && root.selected.day == self.day;
+                property <bool> is-today: root.today.year == root.view-year && root.today.month == root.view-month && root.today.day == self.day;
+                x: Math.mod(i, 7) * root.cell-w;
+                y: Math.floor(i / 7) * root.cell-h;
+                width: root.cell-w;
+                height: root.cell-h;
+                visible: self.day >= 1 && self.day <= root.day-count;
+                border-radius: 4px;
+                border-width: self.is-today && !self.is-selected ? 1px : 0;
+                border-color: Theme.accent;
+                background: self.is-selected ? Theme.accent : cell-ta.has-hover ? #ffffff18 : transparent;
+                Text {
+                    text: day;
+                    color: parent.is-selected ? Theme.accent-text : Theme.foreground;
+                    font-weight: parent.is-selected ? 700 : 400;
+                }
+                cell-ta := TouchArea {
+                    clicked => {
+                        root.picked({ year: root.view-year, month: root.view-month, day: parent.day });
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            OutlineButton {
+                text: "Today";
+                clicked => { root.picked(root.today); }
+            }
+        }
+    }
+}
+
+component DateField inherits Rectangle {
+    in-out property <Day> date;
+    in property <Day> today;
+    in property <string> tooltip;
+    // The popup's size must not leak into the layout of this field.
+    min-width: field.min-width;
+    max-width: field.preferred-width;
+    min-height: field.min-height;
+    max-height: field.preferred-height;
+
+    function open-calendar() {
+        popup.show();
+    }
+
+    field := HorizontalLayout {
+        spacing: 4px;
+        Rectangle {
+            width: 110px;
+            Field {
+                width: 100%;
+                text: Fmt.day-text(root.date);
+                read-only: true;
+            }
+            // Clicking into the field opens the calendar as well.
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open-calendar(); }
+            }
+        }
+        OutlineButton {
+            icon: @image-url("../assets/calendar.svg");
+            clicked => { root.open-calendar(); }
+            Tooltip { text: @markdown("\{root.tooltip}"); }
+        }
+    }
+    popup := CalendarPopup {
+        y: root.height + 4px;
+        selected: root.date;
+        today: root.today;
+        picked(d) => {
+            root.date = d;
+            popup.close();
+        }
+    }
+}
+
+component ClipItem inherits Rectangle {
+    in property <ClipRow> item;
+    in property <bool> current;
+    callback toggle;
+    callback select;
+    callback preview;
+    height: 58px;
+    border-radius: 4px;
+    background: current ? Theme.accent.with-alpha(0.15) : ta.has-hover ? #ffffff0c : transparent;
+    ta := TouchArea {
+        clicked => { root.select(); }
+        double-clicked => { root.preview(); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 10px;
+        Rectangle {
+            width: 26px;
+            CheckMark { checked: item.checked; }
+            TouchArea {
+                clicked => { root.toggle(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: item.title;
+                overflow: elide;
+                font-weight: 600;
+            }
+            Text {
+                text: "\{item.date}  ·  \{item.game}  ·  by \{item.creator}  ·  \{item.views} views  ·  \{item.duration}";
+                overflow: elide;
+                font-size: 13px;
+                color: Theme.muted;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 90px;
+            if item.progress > 0 && item.progress < 1: ProgressBar {
+                progress: item.progress;
+                height: 6px;
+            }
+            Text {
+                text: item.status;
+                font-size: 12px;
+                horizontal-alignment: right;
+                color: item.status == "Error" ? Theme.error : item.status == "Done" || item.status == "Exists" ? Theme.ok : Theme.muted;
+            }
+        }
+    }
+}
+
+component PageTitle inherits Text {
+    font-size: 22px;
+    font-weight: 700;
+    horizontal-alignment: center;
+}
+
+component HomePage inherits VerticalLayout {
+    in-out property <string> broadcaster;
+    in property <bool> broadcaster-ok;
+    in-out property <Day> date-from;
+    in-out property <Day> date-to;
+    in property <Day> today;
+    in property <bool> busy;
+    in property <[ClipRow]> clips;
+    in property <int> total-count;
+    in property <int> selected-count;
+    in property <int> current-row;
+    in-out property <string> filter-text;
+    in-out property <int> filter-scope;
+    in-out property <int> sort-mode;
+    in property <image> thumbnail;
+    in property <bool> has-thumbnail;
+    in-out property <string> download-folder;
+    in property <string> player-name;
+    in property <bool> downloading;
+    in property <float> overall-progress;
+    in property <string> overall-text;
+    in property <bool> embedded-player;
+    in property <bool> video-active;
+    in property <image> video-frame;
+    in property <bool> video-has-frame;
+    in property <bool> video-paused;
+    in property <float> video-position;
+    in property <float> video-duration;
+    property <bool> can-play: root.embedded-player || root.player-name != "";
+
+    callback broadcaster-edited(string);
+    callback search();
+    callback filter-changed();
+    callback toggle-clip(int);
+    callback select-clip(int);
+    callback set-all-checked(bool);
+    callback preview-clip(int);
+    callback open-in-browser(int);
+    callback browse-folder();
+    callback open-folder();
+    callback download(bool);
+    callback cancel-download();
+    // Embedded player (falls back to the external player when libmpv is missing)
+    callback play-clip(int);
+    callback video-toggle();
+    callback video-seek(float);
+    callback video-stop();
+    callback video-resized(length, length);
+
+    // Width of the preview panel, computed by the window (see AppWindow).
+    in property <length> panel-width: 260px;
+
+    padding: 16px;
+    padding-top: 10px;
+    spacing: 8px;
+
+    PageTitle { text: "Download Clips"; }
+
+    Group {
+        title: "Search";
+        vertical-stretch: 0;
+        HorizontalLayout {
+            spacing: 8px;
+            CheckedLineEdit {
+                text <=> root.broadcaster;
+                placeholder-text: "Broadcaster";
+                ok: root.broadcaster-ok;
+                horizontal-stretch: 1;
+                edited(t) => { root.broadcaster-edited(t); }
+                accepted => { root.search(); }
+            }
+            DateField {
+                date <=> root.date-from;
+                today: root.today;
+                tooltip: "Start date (inclusive)";
+            }
+            Text {
+                text: "–";
+                vertical-alignment: center;
+            }
+            DateField {
+                date <=> root.date-to;
+                today: root.today;
+                tooltip: "End date (inclusive)";
+            }
+            OutlineButton {
+                text: "Search Clips";
+                enabled: !root.busy && !root.downloading;
+                clicked => { root.search(); }
+            }
+        }
+    }
+
+    Group {
+        title: root.total-count == 0 ? "Clips" : "Clips (\{root.clips.length} of \{root.total-count} shown, \{root.selected-count} selected)";
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> root.filter-text;
+                    placeholder-text: "Filter, e.g. \"just chatting\"  or  elden -boss";
+                    horizontal-stretch: 1;
+                    edited => { root.filter-changed(); }
+                }
+                Select {
+                    width: 150px;
+                    model: ["Everywhere", "Title", "Game", "Creator"];
+                    current-index <=> root.filter-scope;
+                    selected => { root.filter-changed(); }
+                }
+                Select {
+                    width: 150px;
+                    model: ["Oldest first", "Newest first", "Most views", "Longest"];
+                    current-index <=> root.sort-mode;
+                    selected => { root.filter-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                vertical-stretch: 1;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: #ffffff18;
+                    clip: true;
+                    VerticalLayout {
+                        // "Select all" header, aligned with the check boxes of the rows
+                        header := Rectangle {
+                            height: 34px;
+                            background: #ffffff08;
+                            property <bool> all-checked: root.clips.length > 0 && root.selected-count == root.clips.length;
+                            header-ta := TouchArea {
+                                enabled: root.clips.length > 0;
+                                mouse-cursor: self.enabled ? pointer : default;
+                                clicked => { root.set-all-checked(!parent.all-checked); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 8px;
+                                spacing: 10px;
+                                Rectangle {
+                                    width: 26px;
+                                    CheckMark {
+                                        checked: header.all-checked;
+                                        partial: root.selected-count > 0;
+                                        opacity: root.clips.length > 0 ? 1 : 0.4;
+                                    }
+                                }
+                                Text {
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    font-size: 12px;
+                                    color: header-ta.has-hover && root.clips.length > 0 ? Theme.foreground : Theme.muted;
+                                    text: root.clips.length == 0 ? "Select all" : header.all-checked ? "All \{root.clips.length} shown clips selected – click to deselect all" : root.selected-count == 0 ? "Select all \{root.clips.length} shown clips" : "\{root.selected-count} of \{root.clips.length} shown clips selected – click to select all";
+                                }
+                            }
+                            Tooltip {
+                                text: @markdown("Selects or deselects all clips that match the current filter. Clips hidden by the filter are never downloaded.");
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: #ffffff18;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for clip[i] in root.clips: ClipItem {
+                                item: clip;
+                                current: i == root.current-row;
+                                toggle => { root.toggle-clip(i); }
+                                select => { root.select-clip(i); }
+                                preview => { root.play-clip(i); }
+                            }
+                        }
+                    }
+                    if root.clips.length == 0: Text {
+                        y: 34px + (parent.height - 34px - self.height) / 2;
+                        text: root.busy ? "Searching…" : root.total-count > 0 ? "No clips match the filter." : "Search for clips to get started.";
+                        color: Theme.muted;
+                    }
+                }
+                // Preview panel for the current clip
+                // Grows with the window: a third of the width, between 260 and 640 px.
+                VerticalLayout {
+                    width: root.panel-width;
+                    spacing: 6px;
+                    // Video / thumbnail area
+                    video-area := Rectangle {
+                        height: self.width * 9 / 16;
+                        border-radius: 6px;
+                        background: #00000060;
+                        clip: true;
+                        init => { root.video-resized(self.width, self.height); }
+                        changed width => { root.video-resized(self.width, self.height); }
+                        if root.video-active && root.video-has-frame: Image {
+                            source: root.video-frame;
+                            width: 100%;
+                            height: 100%;
+                            image-fit: contain;
+                        }
+                        if !root.video-has-frame && root.has-thumbnail: Image {
+                            source: root.thumbnail;
+                            width: 100%;
+                            height: 100%;
+                            image-fit: contain;
+                        }
+                        if root.video-active && !root.video-has-frame: Rectangle {
+                            background: #00000080;
+                            Text {
+                                text: "Loading video…";
+                                color: Theme.foreground;
+                            }
+                        }
+                        // Hidden behind the play symbol when a clip can be played.
+                        if !root.video-active && !root.has-thumbnail && !(root.current-row >= 0 && root.can-play): Text {
+                            text: root.current-row >= 0 ? "Loading preview…" : "Select a clip";
+                            color: Theme.muted;
+                        }
+                        if !root.video-active && root.current-row >= 0 && root.can-play: PlayOverlay { }
+                        if root.current-row >= 0: TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.video-active {
+                                    root.video-toggle();
+                                } else {
+                                    root.play-clip(root.current-row);
+                                }
+                            }
+                        }
+                    }
+                    // Always visible, so nothing below moves when playback starts or stops.
+                    HorizontalLayout {
+                        property <bool> has-clip: root.current-row >= 0 && root.current-row < root.clips.length;
+                        spacing: 8px;
+                        IconButton {
+                            icon: root.video-active && !root.video-paused ? "pause" : "play";
+                            tooltip: root.video-active && !root.video-paused ? "Pause" : "Play";
+                            enabled: root.video-active || (parent.has-clip && root.can-play);
+                            clicked => {
+                                if root.video-active {
+                                    root.video-toggle();
+                                } else {
+                                    root.play-clip(root.current-row);
+                                }
+                            }
+                        }
+                        SeekBar {
+                            y: (parent.height - self.height) / 2;
+                            horizontal-stretch: 1;
+                            enabled: root.video-active;
+                            position: root.video-active ? root.video-position : 0;
+                            duration: root.video-active ? root.video-duration : 0;
+                            seek(t) => { root.video-seek(t); }
+                        }
+                        Text {
+                            text: root.video-active ? "\{Fmt.time(root.video-position)} / \{Fmt.time(root.video-duration)}" : parent.has-clip ? "0:00 / \{root.clips[root.current-row].duration}" : "0:00 / 0:00";
+                            font-size: 12px;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                        }
+                        IconButton {
+                            icon: "stop";
+                            tooltip: "Stop";
+                            enabled: root.video-active;
+                            clicked => { root.video-stop(); }
+                        }
+                    }
+                    if root.current-row >= 0 && root.current-row < root.clips.length: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: root.clips[root.current-row].title;
+                            wrap: word-wrap;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "\{root.clips[root.current-row].game}  ·  by \{root.clips[root.current-row].creator}\n\{root.clips[root.current-row].date}  ·  \{root.clips[root.current-row].views} views  ·  \{root.clips[root.current-row].duration}";
+                            font-size: 13px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            // External player in addition to the embedded one
+                            if root.embedded-player && root.player-name != "": OutlineButton {
+                                text: root.player-name;
+                                clicked => { root.preview-clip(root.current-row); }
+                            }
+                            OutlineButton {
+                                text: "Open on Twitch";
+                                clicked => { root.open-in-browser(root.current-row); }
+                            }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> root.download-folder;
+                    placeholder-text: "Download folder";
+                    read-only: true;
+                    horizontal-stretch: 1;
+                }
+                OutlineButton {
+                    text: "Browse";
+                    clicked => { root.browse-folder(); }
+                }
+                OutlineButton {
+                    text: "Open";
+                    enabled: root.download-folder != "";
+                    clicked => { root.open-folder(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                OutlineButton {
+                    text: "Download (\{root.selected-count})";
+                    enabled: root.selected-count > 0 && !root.downloading && !root.busy;
+                    clicked => { root.download(false); }
+                }
+                if root.player-name != "": OutlineButton {
+                    text: "Download & open in \{root.player-name}";
+                    enabled: root.selected-count > 0 && !root.downloading && !root.busy;
+                    clicked => { root.download(true); }
+                }
+                if root.downloading: OutlineButton {
+                    text: "Cancel";
+                    clicked => { root.cancel-download(); }
+                }
+                if root.downloading: VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    ProgressBar { progress: root.overall-progress; }
+                    Text {
+                        text: root.overall-text;
+                        font-size: 11px;
+                        color: Theme.muted;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Label with a fixed width on the left, the input(s) take the remaining space.
+component FormRow inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Text {
+        text: root.label;
+        width: 170px;
+        vertical-alignment: center;
+    }
+    @children
+}
+
+component SettingsPage inherits VerticalLayout {
+    in-out property <string> client-id;
+    in-out property <string> client-secret;
+    in property <string> token-info;
+    in-out property <string> default-broadcaster;
+    in property <bool> default-broadcaster-ok;
+    in-out property <string> download-folder;
+    in-out property <string> schema;
+    in property <[SchemaPart]> schema-parts;
+    in property <string> schema-example;
+    in-out property <int> parallel-downloads-index;
+    in property <string> config-path;
+    in property <bool> busy;
+
+    callback renew-token();
+    callback broadcaster-edited(string);
+    callback browse-folder();
+    callback schema-changed();
+    callback save();
+
+    padding: 16px;
+    spacing: 10px;
+
+    PageTitle { text: "Settings"; }
+
+    Group {
+        title: "Twitch Authentication";
+        vertical-stretch: 0;
+        FormRow {
+            label: "Twitch Client-ID:";
+            Field {
+                text <=> root.client-id;
+                placeholder-text: "Twitch Client-ID";
+            }
+        }
+        FormRow {
+            label: "Twitch Client-Secret:";
+            Field {
+                text <=> root.client-secret;
+                placeholder-text: "Twitch Client-Secret";
+                input-type: password;
+            }
+        }
+        OutlineButton {
+            text: "Create/Renew Auth-Token";
+            enabled: root.client-id != "" && root.client-secret != "" && !root.busy;
+            clicked => { root.renew-token(); }
+        }
+        Text {
+            text: root.token-info;
+            color: Theme.muted;
+            font-size: 11px;
+        }
+    }
+
+    Group {
+        title: "Default Settings";
+        vertical-stretch: 0;
+        FormRow {
+            label: "Default Broadcaster:";
+            CheckedLineEdit {
+                text <=> root.default-broadcaster;
+                placeholder-text: "Default Broadcaster";
+                ok: root.default-broadcaster-ok;
+                edited(t) => { root.broadcaster-edited(t); }
+            }
+        }
+        FormRow {
+            label: "Download Folder:";
+            Field {
+                text <=> root.download-folder;
+                placeholder-text: "Download folder";
+                read-only: true;
+            }
+            OutlineButton {
+                width: 90px;
+                text: "Browse";
+                clicked => { root.browse-folder(); }
+            }
+        }
+        FormRow {
+            label: "File Name Schema:";
+            Field {
+                text <=> root.schema;
+                edited => { root.schema-changed(); }
+            }
+            OutlineButton {
+                width: 90px;
+                text: "Clear";
+                clicked => {
+                    root.schema = "";
+                    root.schema-changed();
+                }
+            }
+        }
+        FormRow {
+            label: "Available values:";
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                for part in root.schema-parts: OutlineButton {
+                    flat: true;
+                    text: part.label;
+                    clicked => {
+                        root.schema += part.value;
+                        root.schema-changed();
+                    }
+                }
+            }
+        }
+        FormRow {
+            label: "Example:";
+            Text {
+                text: root.schema-example;
+                color: Theme.muted;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        FormRow {
+            label: "Parallel downloads:";
+            HorizontalLayout {
+                alignment: start;
+                Select {
+                    width: 90px;
+                    model: ["1", "2", "3", "4", "5"];
+                    current-index <=> root.parallel-downloads-index;
+                }
+            }
+        }
+        OutlineButton {
+            text: "Save Configuration";
+            clicked => { root.save(); }
+        }
+    }
+
+    Text {
+        text: "Configuration file: \{root.config-path}";
+        font-size: 11px;
+        color: Theme.muted;
+    }
+
+    Rectangle { vertical-stretch: 1; }
+}
+
+component HelpSection inherits VerticalLayout {
+    in property <string> heading;
+    in property <string> body;
+    spacing: 6px;
+    // Long lines are hard to read in a maximised window.
+    max-width: 900px;
+    Text {
+        text: root.heading;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.accent;
+    }
+    Text {
+        text: root.body;
+        wrap: word-wrap;
+    }
+}
+
+component HelpPage inherits VerticalLayout {
+    in property <string> version;
+    in property <string> config-path;
+    in property <string> config-folder;
+    callback open-url(string);
+    padding: 16px;
+    spacing: 10px;
+    PageTitle { text: "Help"; }
+    ScrollView {
+        VerticalLayout {
+            spacing: 22px;
+            padding-right: 12px;
+            padding-bottom: 12px;
+            HelpSection {
+                heading: "tc_guidl \{root.version}";
+                body: "Search all clips of a Twitch channel in a time frame, watch them right in the app and download them in bulk.\n\nThe app talks directly to the official Twitch API. For this you need your own Twitch developer credentials (Client-ID and Client-Secret). They are free and created in a few minutes, see \"Create a Twitch Client-ID and Client-Secret\" below.";
+            }
+            HelpSection {
+                heading: "Quick start";
+                body: "1. Create a Client-ID and Client-Secret in the Twitch Developer Console (see below).\n2. Open the settings (gear icon, bottom left). On the first start they open automatically.\n3. Enter Client-ID and Client-Secret and click \"Create/Renew Auth-Token\".\n4. Enter a default broadcaster, choose a download folder and click \"Save Configuration\".\n5. Go to the download page (Twitch icon, top left), pick a date range and click \"Search Clips\".\n6. Tick the clips you want and click \"Download\".";
+            }
+            HelpSection {
+                heading: "Create a Twitch Client-ID and Client-Secret";
+                body: "1. Log in to the Twitch Developer Console (button at the end of this page). Twitch requires two-factor authentication for the console; if it is not active yet, the console asks you to enable it.\n2. Open \"Applications\" and click \"Register Your Application\".\n3. Fill in the form:\n     • Name: any unique name, e.g. tc_dl_yourname\n     • OAuth Redirect URLs: https://localhost\n     • Category: Other\n     • Client Type: Confidential (only this type has a secret)\n4. Click \"Create\", then open the application with \"Manage\".\n5. Copy the Client-ID. Click \"New Secret\" and copy the secret as well; Twitch shows it only once.\n6. Paste both into the settings of this app.\n\nKeep the secret private and never post it publicly. If you lose it, simply create a new one and enter it in the settings; the app then requests a new token automatically.";
+            }
+            HelpSection {
+                heading: "Settings in detail";
+                body: "• Twitch Client-ID / Client-Secret: the credentials of your Twitch application. They are stored in plain text in the configuration file, so keep that file private.\n\n• Create/Renew Auth-Token: requests an access token from Twitch. Usually you only need this once: the app renews the token by itself when it expires or when Twitch rejects it. Below the button you can see until when the current token is valid.\n\n• Default Broadcaster: the channel that is pre-filled on the download page. Shortly after you stop typing, the app checks the name; a green check mark means the channel exists.\n\n• Download Folder: where clips are saved by default.\n\n• File Name Schema: click the values below the field to build the file name, or type your own text in between. Available values:\n     {clip_date}  date the clip was created (YYYY-MM-DD, UTC)\n     {game_name}  game or category\n     {clip_title}  title of the clip\n     {clip_creator}  the user who created the clip\n     {broadcaster_name}  the channel\n  \"¦\" is just a separator. Characters that are not allowed in file names (such as / \\ : * ? \" < > | and dots) are removed, \".mp4\" is added automatically. The line \"Example\" shows the result. If two clips end up with the same name, the second one gets \" (2)\" appended.\n\n• Parallel downloads: how many clips are downloaded at the same time (1–5). 3 is a good default; higher values only help with a fast connection.\n\n• Save Configuration: writes all settings to the configuration file. A changed file name schema is applied to the current search result right away.";
+            }
+            HelpSection {
+                heading: "Searching clips";
+                body: "• Enter the channel name as it appears in the address of the channel (twitch.tv/name). Press Enter or click \"Search Clips\".\n\n• Choose the time frame with the calendar buttons or by clicking into a date field. A click on a day takes the date and closes the calendar. Both days are included, times are your local time.\n\n• Twitch's API tends to skip clips on long time ranges. The app therefore searches day by day; the status bar shows the progress (\"day 3 of 30\"). Long ranges take correspondingly longer.\n\n• Only clips that still exist are found. Clips deleted by the channel are not listed.";
+            }
+            HelpSection {
+                heading: "Filtering and sorting";
+                body: "The filter works instantly on the clips that were found, no new search is needed. Upper and lower case do not matter.\n\n• Several words: all of them must appear.  elden ring\n• Quotation marks: the exact phrase.  \"just chatting\"\n• A minus sign excludes a word.  chatting -react\n\nThe drop-down next to the filter decides where to search: everywhere, only in the title, only in the game or only in the creator name. Example: choose \"Game\" and type  just chatting  to see only clips from that category.\n\nThe second drop-down sorts the list: oldest first, newest first, most views or longest clips first.";
+            }
+            HelpSection {
+                heading: "Selecting clips";
+                body: "• After a search all clips are ticked. Click a check box to tick or untick a single clip.\n\n• The check box in the header of the list ticks or unticks all clips that are currently shown. A dash means that only some of them are ticked.\n\n• Only ticked clips that are visible with the current filter are downloaded. The download button shows how many that are.\n\n• A click on the row itself (not on the check box) shows the clip in the preview panel on the right.";
+            }
+            HelpSection {
+                heading: "Preview and playback";
+                body: "• The preview panel shows the thumbnail and the details of the selected clip: title, game, creator, date, views and length.\n\n• To play a clip, click the play symbol on the preview, the play button below it, or double-click the clip in the list. The clip plays inside the app, streamed directly from Twitch, or from the download folder if it was downloaded before.\n\n• Below the video: play/pause, the position bar (click to jump to a position) and stop. Switching to another page pauses the video, selecting another clip stops it.\n\n• \"VLC\" opens the clip in the external player, \"Open on Twitch\" opens the clip page in your browser.\n\n• The built-in player needs libmpv:\n     Linux (Debian/Ubuntu): sudo apt install libmpv2\n     Fedora: sudo dnf install mpv-libs     Arch: sudo pacman -S mpv\n     Windows: place libmpv-2.dll next to tc_guidl.exe\n  Without libmpv, clips are played in VLC or mpv if one of them is installed, otherwise they open in the browser.";
+            }
+            HelpSection {
+                heading: "Downloading";
+                body: "• \"Download\" saves the ticked clips in the download folder shown above the buttons. \"Browse\" changes the folder for this session (permanently: in the settings), \"Open\" shows it in the file manager.\n\n• Clips are saved as MP4 in the best available quality, usually 1080p.\n\n• Several clips are downloaded at the same time (see \"Parallel downloads\" in the settings). The list shows the progress of every clip, the bar at the bottom the overall progress.\n\n• Files that already exist are skipped (\"Exists\"). So you can simply repeat a search later and only new clips are downloaded.\n\n• \"Cancel\" stops all running downloads; unfinished files are deleted.\n\n• \"Download & open in VLC\" opens all clips in the external player afterwards, in the order of the list.\n\n• If the direct download fails and yt-dlp is installed (in the PATH or next to the app), yt-dlp is used automatically as a fallback.";
+            }
+            HelpSection {
+                heading: "Troubleshooting";
+                body: "• \"No Twitch Client-ID configured\" or authentication errors: check Client-ID and Client-Secret in the settings and click \"Create/Renew Auth-Token\". If you created a new secret in the developer console, enter it and save the configuration.\n\n• \"User ... not found\": use the login name from the channel address (twitch.tv/name), not the display name.\n\n• Fewer clips than expected: choose a smaller time range. Deleted clips cannot be found.\n\n• Downloads fail with \"Client-ID header is invalid\": Twitch has changed the ID of its web player that is used for downloads. Install yt-dlp as fallback, or enter the current ID as \"gql_client_id\" in the configuration file.\n\n• No built-in player (only external playback): libmpv was not found, see \"Preview and playback\".\n\n• Start over: close the app and delete the configuration file. It is stored in %APPDATA%\\tc_guidl (Windows installer), next to tc_guidl.exe (portable version) or in ~/.config/tc_guidl (Linux).\n\nConfiguration file: \{root.config-path}";
+            }
+            HelpSection {
+                heading: "About";
+                body: "tc_guidl \{root.version} is open source under the MIT license. Source code, releases and issue tracker: https://github.com/webalizer-gt/tc_guidl\n\nMade with Slint (https://slint.dev). The Windows version includes libmpv/mpv and FFmpeg (LGPL); details are in THIRD_PARTY_NOTICES.md in the installation folder.";
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                OutlineButton {
+                    text: "Open Twitch Developer Console";
+                    clicked => { root.open-url("https://dev.twitch.tv/console"); }
+                }
+                OutlineButton {
+                    text: "Project on GitHub";
+                    clicked => { root.open-url("https://github.com/webalizer-gt/tc_guidl"); }
+                }
+                OutlineButton {
+                    text: "Open configuration folder";
+                    enabled: root.config-folder != "";
+                    clicked => { root.open-url(root.config-folder); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Twitch-Clip Downloader";
+    icon: @image-url("../assets/icons8-twitch.svg");
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 860px;
+    min-height: 560px;
+    background: Theme.background;
+
+    in-out property <int> page: 0;
+    in-out property <string> status-text;
+    in property <bool> busy;
+    in property <string> version;
+
+    // Home
+    in-out property <string> broadcaster;
+    in-out property <bool> broadcaster-ok;
+    in-out property <Day> date-from;
+    in-out property <Day> date-to;
+    in property <Day> today;
+    in-out property <[ClipRow]> clips;
+    in-out property <int> total-count;
+    in-out property <int> selected-count;
+    in-out property <int> current-row: -1;
+    in-out property <string> filter-text;
+    in-out property <int> filter-scope;
+    in-out property <int> sort-mode;
+    in-out property <image> thumbnail;
+    in-out property <bool> has-thumbnail;
+    in-out property <string> download-folder;
+    in-out property <string> player-name;
+    in-out property <bool> downloading;
+    in-out property <float> overall-progress;
+    in-out property <string> overall-text;
+    in-out property <bool> embedded-player;
+    in-out property <bool> video-active;
+    in-out property <image> video-frame;
+    in-out property <bool> video-has-frame;
+    in-out property <bool> video-paused;
+    in-out property <float> video-position;
+    in-out property <float> video-duration;
+
+    callback broadcaster-edited(string);
+    callback search();
+    callback filter-changed();
+    callback toggle-clip(int);
+    callback select-clip(int);
+    callback set-all-checked(bool);
+    callback preview-clip(int);
+    callback open-in-browser(int);
+    callback browse-folder();
+    callback open-folder();
+    callback download(bool);
+    callback cancel-download();
+    callback play-clip(int);
+    callback video-toggle();
+    callback video-seek(float);
+    callback video-stop();
+    callback video-resized(length, length);
+    // Pause the video when leaving the download page.
+    callback video-leave();
+
+    // Width of the preview panel: a third of the page, between 260 and 640 px.
+    // Kept here because the download page is recreated on every page switch, and
+    // updated in change handlers because a direct binding to the width would be a
+    // layout loop.
+    property <length> panel-width: 260px;
+    function update-panel-width() {
+        self.panel-width = clamp((self.width - 72px) * 0.33, 260px, 640px);
+    }
+    init => { self.update-panel-width(); }
+    changed width => { self.update-panel-width(); }
+    changed page => {
+        if self.page != 0 {
+            root.video-leave();
+        }
+    }
+
+    // Settings
+    in-out property <string> client-id;
+    in-out property <string> client-secret;
+    in-out property <string> token-info;
+    in-out property <string> default-broadcaster;
+    in-out property <bool> default-broadcaster-ok;
+    in-out property <string> settings-folder;
+    in-out property <string> schema;
+    in property <[SchemaPart]> schema-parts;
+    in-out property <string> schema-example;
+    in-out property <int> parallel-downloads-index: 2;
+    in property <string> config-path;
+    in property <string> config-folder;
+
+    callback renew-token();
+    callback settings-broadcaster-edited(string);
+    callback settings-browse-folder();
+    callback schema-changed();
+    callback save-settings();
+
+    callback open-url(string);
+
+    HorizontalLayout {
+        Rectangle {
+            width: 72px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+                alignment: start;
+                SideButton {
+                    icon: @image-url("../assets/icons8-twitch.svg");
+                    tooltip: "Download clips";
+                    active: root.page == 0;
+                    clicked => { root.page = 0; }
+                }
+            }
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+                alignment: end;
+                SideButton {
+                    icon: @image-url("../assets/icons8-settings.svg");
+                    tooltip: "Settings";
+                    active: root.page == 1;
+                    clicked => { root.page = 1; }
+                }
+                SideButton {
+                    icon: @image-url("../assets/icons8-help-40.png");
+                    tooltip: "Help";
+                    active: root.page == 2;
+                    clicked => { root.page = 2; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if root.page == 0: HomePage {
+                vertical-stretch: 1;
+                broadcaster <=> root.broadcaster;
+                broadcaster-ok: root.broadcaster-ok;
+                date-from <=> root.date-from;
+                date-to <=> root.date-to;
+                today: root.today;
+                busy: root.busy;
+                clips: root.clips;
+                total-count: root.total-count;
+                selected-count: root.selected-count;
+                current-row: root.current-row;
+                filter-text <=> root.filter-text;
+                filter-scope <=> root.filter-scope;
+                sort-mode <=> root.sort-mode;
+                thumbnail: root.thumbnail;
+                has-thumbnail: root.has-thumbnail;
+                download-folder <=> root.download-folder;
+                player-name: root.player-name;
+                downloading: root.downloading;
+                overall-progress: root.overall-progress;
+                overall-text: root.overall-text;
+                panel-width: root.panel-width;
+                embedded-player: root.embedded-player;
+                video-active: root.video-active;
+                video-frame: root.video-frame;
+                video-has-frame: root.video-has-frame;
+                video-paused: root.video-paused;
+                video-position: root.video-position;
+                video-duration: root.video-duration;
+                play-clip(i) => { root.play-clip(i); }
+                video-toggle => { root.video-toggle(); }
+                video-seek(t) => { root.video-seek(t); }
+                video-stop => { root.video-stop(); }
+                video-resized(w, h) => { root.video-resized(w, h); }
+                broadcaster-edited(t) => { root.broadcaster-edited(t); }
+                search => { root.search(); }
+                filter-changed => { root.filter-changed(); }
+                toggle-clip(i) => { root.toggle-clip(i); }
+                select-clip(i) => { root.select-clip(i); }
+                set-all-checked(c) => { root.set-all-checked(c); }
+                preview-clip(i) => { root.preview-clip(i); }
+                open-in-browser(i) => { root.open-in-browser(i); }
+                browse-folder => { root.browse-folder(); }
+                open-folder => { root.open-folder(); }
+                download(o) => { root.download(o); }
+                cancel-download => { root.cancel-download(); }
+            }
+            if root.page == 1: SettingsPage {
+                vertical-stretch: 1;
+                client-id <=> root.client-id;
+                client-secret <=> root.client-secret;
+                token-info: root.token-info;
+                default-broadcaster <=> root.default-broadcaster;
+                default-broadcaster-ok: root.default-broadcaster-ok;
+                download-folder <=> root.settings-folder;
+                schema <=> root.schema;
+                parallel-downloads-index <=> root.parallel-downloads-index;
+                schema-parts: root.schema-parts;
+                schema-example: root.schema-example;
+                config-path: root.config-path;
+                busy: root.busy;
+                renew-token => { root.renew-token(); }
+                broadcaster-edited(t) => { root.settings-broadcaster-edited(t); }
+                browse-folder => { root.settings-browse-folder(); }
+                schema-changed => { root.schema-changed(); }
+                save => { root.save-settings(); }
+            }
+            if root.page == 2: HelpPage {
+                vertical-stretch: 1;
+                version: root.version;
+                config-path: root.config-path;
+                config-folder: root.config-folder;
+                open-url(u) => { root.open-url(u); }
+            }
+
+            // Status bar
+            Rectangle {
+                height: 28px;
+                background: Theme.sidebar;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: root.status-text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        color: Theme.muted;
+                    }
+                    if root.busy || root.downloading: BusyIndicator {
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+    }
+}

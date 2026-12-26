@@ -1,0 +1,43 @@
+[package]
+name = "tc_guidl"
+version = "2.0.0"
+edition = "2024"
+description = "Bulk download Twitch clips from a channel and time frame"
+license = "MIT"
+repository = "https://github.com/webalizer-gt/tc_guidl"
+
+[[bin]]
+name = "tc_guidl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = { version = "0.4.46", features = ["serde"] }
+dirs = "7.0.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+libloading = "0.9.1"
+open = "5.4.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "form", "http2", "json", "query", "rustls", "system-proxy"] }
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+slint = "1.19.1"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1.34"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Load fontconfig at runtime instead of linking it: no libfontconfig-dev is
+# needed to build, and the binary does not depend on a specific .so version.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"

@@ -1,0 +1,358 @@
+// Widgets in the look of the original app (qt_material "dark_teal" theme):
+// outlined teal buttons, dark input fields with an underline, framed groups.
+
+export global Theme {
+    out property <color> accent: #1de9b6;
+    out property <color> accent-text: #000000;
+    out property <color> background: #31363b;
+    out property <color> sidebar: #2c2c2c;
+    out property <color> input: #262a2e;
+    out property <color> line: #4f5b62;
+    out property <color> popup: #3a4046;
+    out property <color> foreground: #ffffff;
+    out property <color> muted: #a0a4a8;
+    out property <color> disabled: #4f5b62;
+    out property <color> ok: #1de9b6;
+    out property <color> error: #ff6b6b;
+    out property <length> control-height: 32px;
+}
+
+export component OutlineButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    // Text-only button without frame (like the "available values" buttons of the original).
+    in property <bool> flat;
+    in property <image> icon;
+    callback clicked;
+
+    property <color> fg: root.enabled ? Theme.accent : Theme.disabled;
+
+    min-width: max(label.preferred-width + (root.flat ? 16px : 28px), root.text == "" ? 36px : 0px);
+    height: Theme.control-height;
+    border-radius: 4px;
+    border-width: root.flat ? 0 : 2px;
+    border-color: root.fg;
+    background: !root.enabled ? transparent : ta.pressed ? Theme.accent.with-alpha(0.3) : ta.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        alignment: center;
+        // No gap for icon-only buttons, otherwise the icon sits off-centre.
+        spacing: root.text == "" ? 0 : 6px;
+        if root.text == "": Image {
+            source: root.icon;
+            width: 18px;
+            colorize: root.fg;
+            vertical-alignment: center;
+        }
+        label := Text {
+            text: root.text.to-uppercase();
+            color: root.fg;
+            font-size: root.flat ? 11px : 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Single line input: dark background, grey underline, teal underline when focused.
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> read-only <=> input.read-only;
+    in property <InputType> input-type <=> input.input-type;
+    // Space on the right for an overlay icon (e.g. the check mark).
+    in property <length> end-space: 10px;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+
+    height: Theme.control-height;
+    min-width: 60px;
+    background: Theme.input;
+    border-radius: 2px;
+    clip: true;
+
+    Text {
+        x: 10px;
+        text: root.placeholder-text;
+        visible: input.text == "";
+        color: Theme.muted;
+        vertical-alignment: center;
+        height: 100%;
+    }
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 10px - root.end-space;
+        height: 100%;
+        vertical-alignment: center;
+        single-line: true;
+        color: Theme.foreground;
+        selection-background-color: Theme.accent.with-alpha(0.4);
+        selection-foreground-color: Theme.foreground;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: input.has-focus && !input.read-only ? Theme.accent : Theme.line;
+    }
+}
+
+// Drop-down list in the same style as Field.
+export component Select inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    callback selected(string);
+
+    height: Theme.control-height;
+    min-width: 100px;
+    background: Theme.input;
+    border-radius: 2px;
+    accessible-role: combobox;
+    accessible-value: root.model[root.current-index];
+
+    Text {
+        x: 10px;
+        width: parent.width - 36px;
+        height: 100%;
+        text: root.model[root.current-index];
+        color: Theme.foreground;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // Chevron
+    Path {
+        x: parent.width - 24px;
+        width: 12px;
+        height: 7px;
+        commands: "M 0 0 L 6 6 L 12 0";
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: popup.is-open ? Theme.accent : Theme.line;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        y: root.height + 2px;
+        width: root.width;
+        Rectangle {
+            background: Theme.popup;
+            border-radius: 4px;
+            drop-shadow-blur: 10px;
+            drop-shadow-color: #00000080;
+        }
+        VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            for entry[i] in root.model: Rectangle {
+                height: 30px;
+                background: item-ta.has-hover ? Theme.accent.with-alpha(0.15) : transparent;
+                Text {
+                    x: 12px;
+                    text: entry;
+                    color: i == root.current-index ? Theme.accent : Theme.foreground;
+                    vertical-alignment: center;
+                    height: 100%;
+                }
+                item-ta := TouchArea {
+                    clicked => {
+                        root.current-index = i;
+                        root.selected(entry);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Framed group with a small grey uppercase title.
+export component Group inherits Rectangle {
+    in property <string> title;
+    border-width: 2px;
+    border-color: Theme.line;
+    border-radius: 4px;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        spacing: 10px;
+        Text {
+            text: root.title.to-uppercase();
+            color: Theme.muted;
+            font-size: 12px;
+        }
+        @children
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.line;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.progress, 0, 1);
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+}
+
+// Small indeterminate activity indicator: a teal segment sliding back and forth.
+export component BusyIndicator inherits Rectangle {
+    width: 60px;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.line;
+    clip: true;
+    property <float> phase: Math.mod(animation-tick() / 1200ms, 1);
+    Rectangle {
+        width: parent.width * 0.35;
+        x: (parent.width - self.width) * (root.phase < 0.5 ? root.phase * 2 : (1 - root.phase) * 2);
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+}
+
+export component CheckMark inherits Rectangle {
+    in property <bool> checked;
+    // Some but not all items selected (only used by the "select all" box).
+    in property <bool> partial;
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    border-width: 2px;
+    border-color: checked || partial ? Theme.accent : Theme.muted;
+    background: checked || partial ? Theme.accent : transparent;
+    if partial && !checked: Rectangle {
+        width: 8px;
+        height: 2px;
+        background: Theme.accent-text;
+    }
+    if checked: Path {
+        width: 10px;
+        height: 8px;
+        commands: "M 0 4 L 3.5 7.5 L 10 0.5";
+        stroke: Theme.accent-text;
+        stroke-width: 2px;
+    }
+}
+
+// Round icon button for the player controls. Icons are drawn as paths, so no
+// font fallback is needed (see startup-time note in the README).
+export component IconButton inherits Rectangle {
+    // "play", "pause" or "stop"
+    in property <string> icon;
+    in property <string> tooltip;
+    in property <bool> enabled: true;
+    callback clicked;
+    property <color> fg: root.enabled ? Theme.accent : Theme.disabled;
+    width: 32px;
+    height: 32px;
+    border-radius: self.width / 2;
+    border-width: 2px;
+    border-color: root.fg;
+    background: !root.enabled ? transparent : ta.pressed ? Theme.accent.with-alpha(0.3) : ta.has-hover ? Theme.accent.with-alpha(0.12) : transparent;
+    accessible-enabled: root.enabled;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+    if root.icon == "play": Path {
+        x: 12px;
+        width: 10px;
+        height: 12px;
+        commands: "M 0 0 L 10 6 L 0 12 Z";
+        fill: root.fg;
+    }
+    if root.icon == "pause": Path {
+        width: 10px;
+        height: 12px;
+        commands: "M 0 0 L 3.5 0 L 3.5 12 L 0 12 Z M 6.5 0 L 10 0 L 10 12 L 6.5 12 Z";
+        fill: root.fg;
+    }
+    if root.icon == "stop": Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 1px;
+        background: root.fg;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    if root.tooltip != "": Tooltip { text: @markdown("\{root.tooltip}"); }
+}
+
+// Big translucent play symbol shown over the thumbnail.
+export component PlayOverlay inherits Rectangle {
+    width: 56px;
+    height: 56px;
+    border-radius: self.width / 2;
+    background: #000000a0;
+    border-width: 2px;
+    border-color: Theme.accent;
+    Path {
+        x: 22px;
+        width: 18px;
+        height: 22px;
+        commands: "M 0 0 L 18 11 L 0 22 Z";
+        fill: Theme.accent;
+    }
+}
+
+// Position bar of the player. Click or drag to seek.
+export component SeekBar inherits Rectangle {
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> enabled: true;
+    callback seek(float);
+    property <float> shown: ta.pressed && root.duration > 0 ? clamp(ta.mouse-x / self.width, 0, 1) : root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0;
+    height: 20px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * root.shown;
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? Theme.accent : Theme.disabled;
+    }
+    Rectangle {
+        x: parent.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: ta.has-hover || ta.pressed ? 14px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.enabled ? Theme.accent : Theme.disabled;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && root.duration > 0 {
+                root.seek(clamp(self.mouse-x / root.width, 0, 1) * root.duration);
+            }
+        }
+    }
+}
