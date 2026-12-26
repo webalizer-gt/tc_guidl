@@ -775,7 +775,11 @@ fn start_embedded_player(ui: &AppWindow, ctx: &Ctx) {
                 let _ = weak.upgrade_in_event_loop(|ui| ui.set_embedded_player(true));
             }
             // Not an error: without libmpv the external player is used.
-            Err(e) => eprintln!("Embedded player not available: {e:#}"),
+            Err(e) => {
+                eprintln!("Embedded player not available: {e:#}");
+                let reason = SharedString::from(format!("{e:#}"));
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_embedded_player_error(reason));
+            }
         }
     });
 }

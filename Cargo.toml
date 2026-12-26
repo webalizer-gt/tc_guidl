@@ -1,6 +1,6 @@
 [package]
 name = "tc_guidl"
-version = "2.0.1"
+version = "2.0.2"
 edition = "2024"
 description = "Bulk download Twitch clips from a channel and time frame"
 license = "MIT"

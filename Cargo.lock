@@ -4954,7 +4954,7 @@ dependencies = [
 
 [[package]]
 name = "tc_guidl"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "chrono",

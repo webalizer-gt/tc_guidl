@@ -115,15 +115,25 @@ impl Api {
             .map(|p| p.into_os_string())
             .chain(names.iter().map(|n| (*n).into()));
 
-        let mut last_error = None;
+        // The first error is the useful one: for a DLL that exists next to the
+        // executable it usually means that one of its dependencies is missing.
+        let mut first_error = None;
         for candidate in candidates {
             // SAFETY: loading libmpv only runs its (side effect free) initialisers.
             match unsafe { Library::new(candidate.as_os_str()) } {
                 Ok(lib) => return Self::from_library(lib),
-                Err(e) => last_error = Some(e),
+                Err(e) => {
+                    first_error.get_or_insert(format!("{}: {e}", PathBuf::from(&candidate).display()));
+                }
             }
         }
-        Err(anyhow!("libmpv not found ({})", last_error.map(|e| e.to_string()).unwrap_or_default()))
+        // The Windows builds of libmpv link against the Vulkan loader, which is
+        // installed with the graphics driver.
+        // SAFETY: the Vulkan loader only registers itself when loaded.
+        if cfg!(windows) && unsafe { Library::new("vulkan-1.dll") }.is_err() {
+            bail!("vulkan-1.dll is missing (install or update the graphics driver)");
+        }
+        Err(anyhow!("libmpv could not be loaded ({})", first_error.unwrap_or_default()))
     }
 
     fn from_library(lib: Library) -> Result<Self> {
